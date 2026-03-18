@@ -1,0 +1,42 @@
+// PM2 конфигурация - ШАБЛОН
+// Скопируйте в ecosystem.config.js и измените пути
+
+module.exports = {
+  apps: [
+    {
+      name: 'git-flow-panel-api',
+      cwd: '/path/to/git-flow-panel/api',  // ⚠️ ИЗМЕНИТЕ НА ВАШ ПУТЬ
+      script: '/path/to/git-flow-panel/venv/bin/python',  // ⚠️ ИЗМЕНИТЕ НА ВАШ ПУТЬ
+      args: '-m uvicorn app:app --host 0.0.0.0 --port 8000',
+      interpreter: 'none',
+      env: {
+        PYTHONUNBUFFERED: '1'
+      },
+      error_file: './logs/api-error.log',
+      out_file: './logs/api-out.log',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
+      autorestart: true,
+      watch: false,
+      max_memory_restart: '500M'
+    },
+    {
+      name: 'git-flow-panel-frontend',
+      cwd: '/path/to/git-flow-panel/frontend',  // ⚠️ ИЗМЕНИТЕ НА ВАШ ПУТЬ
+      script: 'npm',
+      args: 'start',
+      env: {
+        NODE_ENV: 'production',
+        PORT: 3000  // ⚠️ ИЗМЕНИТЕ ПОРТ ЕСЛИ НУЖНО
+      },
+      error_file: './logs/frontend-error.log',
+      out_file: './logs/frontend-out.log',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
+      autorestart: true,
+      watch: false,
+      max_memory_restart: '500M'
+    }
+  ]
+}
+

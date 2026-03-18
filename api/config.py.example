@@ -1,0 +1,75 @@
+"""Конфигурация Git Flow Panel - ШАБЛОН
+
+Скопируйте этот файл в config.py и заполните своими данными:
+    cp config.py.example config.py
+    nano config.py
+"""
+
+# База данных PostgreSQL
+DB_CONFIG = {
+    "host": "localhost",  # Адрес сервера БД
+    "port": 5432,         # Порт PostgreSQL
+    "database": "git_flow_panel",  # Имя базы данных
+    "user": "your_db_user",        # Пользователь БД
+    "password": "your_db_password" # Пароль БД
+}
+
+# JWT настройки безопасности
+SECRET_KEY = "CHANGE-THIS-TO-RANDOM-SECRET-KEY-MIN-32-CHARACTERS"  # ⚠️ ОБЯЗАТЕЛЬНО ИЗМЕНИТЕ!
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_HOURS = 24  # Время жизни токена в часах
+
+# Репозитории для управления
+# Каждый репозиторий должен иметь:
+#   - name: Отображаемое имя
+#   - path: Абсолютный путь к репозиторию на сервере
+#   - branch: Основная ветка для работы
+#   - pm2_names: Список PM2 процессов (опционально, можно оставить [])
+#   - port: Порт приложения (опционально, для отображения)
+#   - color: Цвет карточки в интерфейсе (hex формат)
+REPOS = {
+    "prod": {
+        "name": "PRODUCTION",
+        "path": "/path/to/your/production/repo",
+        "branch": "main",
+        "pm2_names": ["your-app-frontend", "your-app-api"],
+        "port": 3000,
+        "color": "#10B981"  # green
+    },
+    "staging": {
+        "name": "STAGING",
+        "path": "/path/to/your/staging/repo",
+        "branch": "staging",
+        "pm2_names": ["staging-frontend", "staging-api"],
+        "port": 3001,
+        "color": "#F59E0B"  # amber
+    },
+    "preview-1": {
+        "name": "Preview Environment 1",
+        "path": "/path/to/your/preview/repo-1",
+        "branch": "feature/preview-1",
+        "pm2_names": ["preview-1-frontend"],
+        "port": 3002,
+        "color": "#6366F1"  # indigo
+    },
+    # Добавьте столько репозиториев, сколько нужно
+    # "preview-2": {
+    #     "name": "Preview Environment 2",
+    #     "path": "/path/to/your/preview/repo-2",
+    #     "branch": "feature/preview-2",
+    #     "pm2_names": [],
+    #     "port": 3003,
+    #     "color": "#EC4899"  # pink
+    # },
+}
+
+# Порядок отображения репозиториев в интерфейсе
+REPO_ORDER = ["prod", "staging", "preview-1"]
+
+# Примечания:
+# - PM2 процессы опциональны - если не используете PM2, оставьте []
+# - Порты опциональны - используются только для отображения
+# - Цвета можно выбрать любые в hex формате (#RRGGBB)
+# - Все пути должны быть абсолютными
+# - Репозитории должны быть доступны для чтения/записи пользователю, под которым запущен API
+
