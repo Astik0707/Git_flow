@@ -3,6 +3,7 @@
 import subprocess
 import os
 import shlex
+import re
 from typing import Dict, Any, Optional, List, Tuple
 from config import REPOS, STANDALONE_PROJECTS
 
@@ -28,6 +29,8 @@ def _find_repo(repo_key: str) -> Optional[Dict[str, Any]]:
 
 def run_command(cmd: str, cwd: str = None) -> Dict[str, Any]:
     """Выполнить команду и вернуть результат"""
+    # TODO(security): shell=True допустим только для internal tooling.
+    # Нужен постепенный рефакторинг на subprocess.run([...], shell=False).
     try:
         result = subprocess.run(
             cmd,
@@ -63,6 +66,37 @@ def run_command(cmd: str, cwd: str = None) -> Dict[str, Any]:
             "command": cmd,
             "cwd": cwd
         }
+
+
+
+
+def validate_branch_name(branch: str) -> str:
+    """Валидирует имя ветки для безопасного использования в git-командах."""
+    if not isinstance(branch, str):
+        raise ValueError("Некорректное имя ветки")
+    branch = branch.strip()
+    if not branch or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch):
+        raise ValueError("Некорректное имя ветки")
+    if branch.startswith("-") or ".." in branch or branch.endswith(".lock"):
+        raise ValueError("Некорректное имя ветки")
+    return branch
+
+def validate_commit_hash(commit_hash: str) -> str:
+    """Валидирует commit hash (7-40 hex)."""
+    if not isinstance(commit_hash, str):
+        raise ValueError("Некорректный хеш коммита")
+    commit_hash = commit_hash.strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", commit_hash):
+        raise ValueError("Некорректный хеш коммита")
+    return commit_hash
+
+def clamp_int(value, default, min_value, max_value) -> int:
+    """Преобразует к int и ограничивает диапазоном."""
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        parsed = int(default)
+    return max(min_value, min(max_value, parsed))
 
 
 def _parse_conflict_blocks(content: str, ours_label: str, theirs_label: str) -> List[Dict[str, Any]]:
@@ -799,6 +833,10 @@ def git_commit(repo_key: str, message: str, files: Optional[List[str]] = None) -
 
 def git_merge(repo_key: str, source_branch: str) -> Dict[str, Any]:
     """Merge ветки в репозиторий"""
+    try:
+        source_branch = validate_branch_name(source_branch)
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
     if repo_key not in ALL_REPOS:
         return {"success": False, "error": f"Репозиторий {repo_key} не найден"}
     
@@ -1280,6 +1318,10 @@ def merge_staging_to_preview(repo_key: str) -> Dict[str, Any]:
 
 def get_diff(repo_key: str, source_branch: str) -> Dict[str, Any]:
     """Получить diff между текущей веткой и source_branch"""
+    try:
+        source_branch = validate_branch_name(source_branch)
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
     if repo_key not in ALL_REPOS:
         return {"success": False, "error": f"Репозиторий {repo_key} не найден"}
     
@@ -1304,6 +1346,7 @@ def get_diff(repo_key: str, source_branch: str) -> Dict[str, Any]:
 
 def get_commits(repo_key: str, limit: int = 20) -> Dict[str, Any]:
     """Получить список последних коммитов"""
+    limit = clamp_int(limit, default=20, min_value=1, max_value=100)
     if repo_key not in ALL_REPOS:
         return {"success": False, "error": f"Репозиторий {repo_key} не найден"}
     
@@ -1336,6 +1379,10 @@ def get_commits(repo_key: str, limit: int = 20) -> Dict[str, Any]:
 
 def get_commit_diff(repo_key: str, commit_hash: str) -> Dict[str, Any]:
     """Получить изменения между текущим коммитом и указанным"""
+    try:
+        commit_hash = validate_commit_hash(commit_hash)
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
     if repo_key not in ALL_REPOS:
         return {"success": False, "error": f"Репозиторий {repo_key} не найден"}
     
@@ -1387,6 +1434,10 @@ def get_commit_diff(repo_key: str, commit_hash: str) -> Dict[str, Any]:
 
 def git_reset_to_commit(repo_key: str, commit_hash: str) -> Dict[str, Any]:
     """Откатиться к указанному коммиту"""
+    try:
+        commit_hash = validate_commit_hash(commit_hash)
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
     if repo_key not in ALL_REPOS:
         return {"success": False, "error": f"Репозиторий {repo_key} не найден"}
     
@@ -1637,6 +1688,9 @@ def merge_abort(repo_key: str) -> Dict[str, Any]:
 
 def get_pm2_logs(pm2_name: str, lines: int = 100) -> Dict[str, Any]:
     """Получить логи PM2 процесса"""
+    lines = clamp_int(lines, default=100, min_value=10, max_value=500)
+    if not isinstance(pm2_name, str) or not re.fullmatch(r"^[A-Za-z0-9._\-]+$", pm2_name):
+        return {"success": False, "error": "Некорректное имя PM2 процесса", "logs": []}
     # Проверяем что процесс существует
     check_cmd = f"pm2 describe {pm2_name} 2>/dev/null | head -1"
     check = run_command(check_cmd)

@@ -116,7 +116,7 @@ Next.js проксирует `/api/*` на `127.0.0.1:9001`.
 ```bash
 curl -X POST http://localhost:9001/api/auth/create-user \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"your_password","admin_key":"gitflow-admin-setup-2024"}'
+  -d '{"username":"admin","password":"your_password","admin_key":"CHANGE-THIS-ADMIN-SETUP-KEY"}'
 ```
 
 ## Разработка
@@ -142,3 +142,17 @@ Frontend dev-сервер по умолчанию на 3000; при необхо
 ## Лицензия
 
 MIT
+
+
+## Security Notes
+
+Git Flow Panel is designed as an internal DevOps tool and should not be exposed directly to the public internet.
+
+Recommended deployment:
+- run behind VPN, SSH tunnel, or trusted reverse proxy;
+- use strong `SECRET_KEY` and `ADMIN_SETUP_KEY` from environment variables;
+- restrict CORS origins to trusted frontend domains;
+- grant access only to trusted operators;
+- avoid storing production secrets in the repository.
+
+Dangerous operations such as force-push, reset, discard and deploy should be used only in trusted internal environments.
