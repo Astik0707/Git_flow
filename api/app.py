@@ -9,7 +9,7 @@ from datetime import timedelta
 import database
 import git_service
 import auth_service
-from config import REPOS, REPO_ORDER, ACCESS_TOKEN_EXPIRE_HOURS, STANDALONE_PROJECTS
+from config import REPOS, REPO_ORDER, ACCESS_TOKEN_EXPIRE_HOURS, STANDALONE_PROJECTS, CORS_ORIGINS, ADMIN_SETUP_KEY
 
 app = FastAPI(
     title="Git Flow Panel API",
@@ -20,10 +20,10 @@ app = FastAPI(
 # CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # Pydantic модели
@@ -85,7 +85,7 @@ def login(request: LoginRequest):
 def create_user(request: CreateUserRequest):
     """Создание пользователя (требует admin_key)"""
     # Простая защита — секретный ключ для создания первого пользователя
-    if request.admin_key != "gitflow-admin-setup-2024":
+    if request.admin_key != ADMIN_SETUP_KEY:
         raise HTTPException(status_code=403, detail="Неверный ключ администратора")
     
     result = auth_service.create_admin_user(request.username, request.password)
@@ -561,217 +561,6 @@ def get_pm2_logs(repo_key: str, pm2_name: str, lines: int = 100, current_user: d
     )
     
     return result
-
-# ==================== PUSH NOTIFICATIONS TESTING ====================
-
-class TestPushRequest(BaseModel):
-    user_id: int
-    title: str = "Тест от системы"
-    body: str = "Тестовое уведомление"
-
-@app.get("/api/push/subscriptions")
-def get_push_subscriptions(current_user: dict = Depends(auth_service.get_current_user)):
-    """Получить список всех push-подписок"""
-    import sys
-    sys.path.insert(0, '/home/adminvm/ai_chaban2')
-    
-    try:
-        from sqlalchemy import text, create_engine
-        import os
-        
-        # Подключаемся к БД ai_chaban2
-        db_url = f"postgresql://ai_user:{os.getenv('AI_CHABAN_DB_PASS', 'SuperStrongPassword123')}@127.0.0.1:6432/milk"
-        engine = create_engine(db_url)
-        
-        with engine.connect() as conn:
-            result = conn.execute(text("""
-                SELECT 
-                    ps.id,
-                    ps.user_id,
-                    m.name as user_name,
-                    m.account as user_account,
-                    CASE WHEN ps.endpoint LIKE '%apple%' THEN 'iOS' 
-                         WHEN ps.endpoint LIKE '%fcm%' THEN 'FCM/Android/Windows' 
-                         ELSE 'Other' END as platform,
-                    ps.device_info,
-                    ps.is_active,
-                    ps.created_at
-                FROM push_subscriptions ps
-                LEFT JOIN managers m ON m.id = ps.user_id
-                WHERE ps.is_active = TRUE
-                ORDER BY ps.created_at DESC
-            """)).fetchall()
-            
-            subscriptions = []
-            for row in result:
-                subscriptions.append({
-                    "id": row.id,
-                    "user_id": row.user_id,
-                    "user_name": row.user_name,
-                    "user_account": row.user_account,
-                    "platform": row.platform,
-                    "device_info": row.device_info,
-                    "is_active": row.is_active,
-                    "created_at": row.created_at.isoformat() if row.created_at else None
-                })
-            
-            return {"success": True, "subscriptions": subscriptions, "count": len(subscriptions)}
-            
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-@app.post("/api/push/test")
-def send_test_push(request: TestPushRequest, current_user: dict = Depends(auth_service.get_current_user)):
-    """Отправить тестовый push пользователю от системы"""
-    import sys
-    sys.path.insert(0, '/home/adminvm/ai_chaban2')
-    
-    try:
-        import json
-        from pywebpush import webpush, WebPushException
-        from sqlalchemy import text, create_engine
-        from urllib.parse import urlparse
-        import os
-        
-        VAPID_PRIVATE_KEY = "9iaXVplfXP0ZFvBXnPx4kBjKyYezF8hvsCjIMA9XEog"
-        
-        db_url = f"postgresql://ai_user:{os.getenv('AI_CHABAN_DB_PASS', 'SuperStrongPassword123')}@127.0.0.1:6432/milk"
-        engine = create_engine(db_url)
-        
-        results = []
-        
-        with engine.connect() as conn:
-            subs = conn.execute(text("""
-                SELECT id, endpoint, p256dh, auth, device_info
-                FROM push_subscriptions 
-                WHERE user_id = :user_id AND is_active = TRUE
-            """), {"user_id": request.user_id}).fetchall()
-            
-            if not subs:
-                return {"success": False, "error": f"Нет активных подписок для user_id={request.user_id}"}
-            
-            payload = json.dumps({
-                "title": request.title,
-                "body": request.body,
-                "icon": "/icons/icon-192.png",
-                "badge": "/icons/badge-72.png",
-                "tag": f"system-test-{request.user_id}",
-                "data": {"type": "system_test", "user_id": request.user_id}
-            })
-            
-            for sub in subs:
-                subscription = {
-                    "endpoint": sub.endpoint,
-                    "keys": {"p256dh": sub.p256dh, "auth": sub.auth}
-                }
-                
-                # Динамический aud
-                parsed = urlparse(sub.endpoint)
-                aud = f"{parsed.scheme}://{parsed.netloc}"
-                platform = "iOS" if "apple" in sub.endpoint.lower() else "FCM"
-                
-                claims = {"sub": "mailto:support@aimobile.ru", "aud": aud}
-                
-                try:
-                    webpush(
-                        subscription_info=subscription,
-                        data=payload,
-                        vapid_private_key=VAPID_PRIVATE_KEY,
-                        vapid_claims=claims
-                    )
-                    results.append({
-                        "id": sub.id,
-                        "platform": platform,
-                        "device": sub.device_info,
-                        "status": "success"
-                    })
-                except WebPushException as e:
-                    status_code = e.response.status_code if e.response else "N/A"
-                    error_body = e.response.text[:200] if e.response else str(e)
-                    results.append({
-                        "id": sub.id,
-                        "platform": platform,
-                        "device": sub.device_info,
-                        "status": "failed",
-                        "error_code": status_code,
-                        "error": error_body
-                    })
-        
-        success_count = sum(1 for r in results if r["status"] == "success")
-        
-        # Логируем действие (если есть id пользователя)
-        try:
-            if current_user.get("id"):
-                database.log_action(
-                    current_user["id"],
-                    current_user["username"],
-                    "send_test_push",
-                    "push_test",
-                    f"user_id={request.user_id}, title={request.title}",
-                    f"{success_count}/{len(results)} успешно"
-                )
-        except Exception:
-            pass  # Логирование не критично
-        
-        return {
-            "success": True,
-            "user_id": request.user_id,
-            "total": len(results),
-            "success_count": success_count,
-            "failed_count": len(results) - success_count,
-            "results": results
-        }
-        
-    except Exception as e:
-        import traceback
-        return {"success": False, "error": str(e), "traceback": traceback.format_exc()}
-
-@app.get("/api/push/users")
-def get_users_with_push(current_user: dict = Depends(auth_service.get_current_user)):
-    """Получить список пользователей с push-подписками"""
-    import sys
-    sys.path.insert(0, '/home/adminvm/ai_chaban2')
-    
-    try:
-        from sqlalchemy import text, create_engine
-        import os
-        
-        db_url = f"postgresql://ai_user:{os.getenv('AI_CHABAN_DB_PASS', 'SuperStrongPassword123')}@127.0.0.1:6432/milk"
-        engine = create_engine(db_url)
-        
-        with engine.connect() as conn:
-            result = conn.execute(text("""
-                SELECT 
-                    m.id,
-                    m.name,
-                    m.account,
-                    m.role,
-                    COUNT(ps.id) as subscription_count,
-                    STRING_AGG(DISTINCT 
-                        CASE WHEN ps.endpoint LIKE '%apple%' THEN 'iOS' 
-                             WHEN ps.endpoint LIKE '%fcm%' THEN 'FCM' 
-                             ELSE 'Other' END, ', ') as platforms
-                FROM managers m
-                INNER JOIN push_subscriptions ps ON ps.user_id = m.id AND ps.is_active = TRUE
-                GROUP BY m.id, m.name, m.account, m.role
-                ORDER BY m.name
-            """)).fetchall()
-            
-            users = []
-            for row in result:
-                users.append({
-                    "id": row.id,
-                    "name": row.name,
-                    "account": row.account,
-                    "role": row.role,
-                    "subscription_count": row.subscription_count,
-                    "platforms": row.platforms
-                })
-            
-            return {"success": True, "users": users, "count": len(users)}
-            
-    except Exception as e:
-        return {"success": False, "error": str(e)}
 
 # ==================== STARTUP ====================
 
